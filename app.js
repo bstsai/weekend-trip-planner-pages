@@ -197,40 +197,80 @@ function orderedDestinations() {
     });
 }
 
-function weatherText(destination) {
+function rainProbabilityText(destination) {
   const forecast = destination.forecast;
 
   if (!state.data?.meta?.liveWeather || !forecast) {
-    return '天氣待同步';
+    return state.data?.meta?.weatherLoading
+      ? '讀取中…'
+      : '待確認';
   }
 
-  const rainText =
-    forecast.rainPct === null || forecast.rainPct === undefined
-      ? ''
-      : ` · 降雨 ${forecast.rainPct}%`;
+  return Number.isFinite(forecast.rainPct)
+    ? `${forecast.rainPct}%`
+    : '未提供';
+}
 
-  const condition = forecast.condition || '週末預報';
+function weatherDetailText(destination) {
+  const forecast = destination.forecast;
 
-  return `${condition}${rainText}`;
+  if (!state.data?.meta?.liveWeather || !forecast) {
+    return '尚未取得週末預報';
+  }
+
+  const temperature =
+    Number.isFinite(forecast.minTemp) &&
+    Number.isFinite(forecast.maxTemp)
+      ? ` · ${forecast.minTemp}–${forecast.maxTemp}°C`
+      : '';
+
+  const dailyRain = forecast.rainByDay || {};
+  const sat = Number.isFinite(dailyRain.saturday)
+    ? `六 ${dailyRain.saturday}%`
+    : '';
+  const sun = Number.isFinite(dailyRain.sunday)
+    ? `日 ${dailyRain.sunday}%`
+    : '';
+
+  const rainByDayText = [sat, sun]
+    .filter(Boolean)
+    .join('／');
+
+  const condition = forecast.condition || '週末天氣預報';
+
+  return `${condition}${
+    rainByDayText ? ` · ${rainByDayText}` : ''
+  }${temperature}`;
 }
 
 function weatherPill(destination) {
-  const live = state.data?.meta?.liveWeather && destination.forecast;
-  const rain = live ? destination.forecast.rainPct : null;
+  const live =
+    state.data?.meta?.liveWeather &&
+    destination.forecast;
+
+  const rain =
+    live && Number.isFinite(destination.forecast.rainPct)
+      ? destination.forecast.rainPct
+      : null;
+
   const pending = state.data?.meta?.weatherLoading && !live;
 
-  const baseLabel = pending
-    ? '天氣讀取中'
-    : (state.weatherMode === 'rain' ? '雨天備案' : '週末提案');
+  const label = rain === null
+    ? (pending
+        ? '週末降雨機率讀取中'
+        : '週末降雨機率待確認')
+    : `週末降雨機率 ${rain}%`;
 
-  if (!live) {
-    return `
-      <span class="weather-pill ${state.weatherMode === 'rain' ? 'rain' : ''}"
-        data-weather-pill="${escapeHTML(destination.id)}">
-        <span class="mini-dot"></span>${baseLabel}
-      </span>
-    `;
-  }
+  return `
+    <span
+      class="weather-pill ${rain !== null && rain >= 50 ? 'rain' : ''}"
+      data-weather-pill="${escapeHTML(destination.id)}"
+      title="顯示週六、週日預報中的較高降雨機率">
+      <span class="mini-dot"></span>
+      ${escapeHTML(label)}
+    </span>
+  `;
+}
 
   const label = rain !== null && rain >= 50
     ? '留意降雨'
