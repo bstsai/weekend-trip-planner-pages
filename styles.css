@@ -85,3 +85,13 @@
 .cover-shape {
   overflow: hidden;
 }
+
+
+/* Seasonal highlights: static badges only, with no transforms or oversized pseudo-elements. */
+.season-badge-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:0 0 11px;min-height:22px}
+.season-badge{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:4px;background:#f3f1e7;color:#887344;font-size:9px;line-height:1.4;font-weight:700}
+.season-badge.is-active{background:#f8edd4;color:#805d1e;border:1px solid #ead7a8}
+.season-window{font-size:9px;color:#99a197}
+.event-kicker{display:inline-block;color:#9a8244;background:#f7f0dc;border-radius:3px;padding:2px 6px;margin-bottom:5px;font-size:8px;line-height:1.5;letter-spacing:.04em}
+.event-date strong{font-size:14px;white-space:nowrap}
+@media (max-width:760px){.season-badge-row{margin-bottom:9px}.season-badge{font-size:8px}.event-date strong{font-size:12px}}
