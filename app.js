@@ -85,9 +85,11 @@ function weatherText(destination) {
 function weatherPill(destination) {
   const live = state.data?.meta?.liveWeather && destination.forecast;
   const rain = live ? destination.forecast.rainPct : null;
-  if (!live) return `<span class="weather-pill ${state.weatherMode === 'rain' ? 'rain' : ''}"><span class="mini-dot"></span>${state.weatherMode === 'rain' ? '雨天備案' : '週末提案'}</span>`;
+  const pending = state.data?.meta?.weatherLoading && !live;
+  const baseLabel = pending ? '天氣讀取中' : (state.weatherMode === 'rain' ? '雨天備案' : '週末提案');
+  if (!live) return `<span class="weather-pill ${state.weatherMode === 'rain' ? 'rain' : ''}" data-weather-pill="${escapeHTML(destination.id)}"><span class="mini-dot"></span>${baseLabel}</span>`;
   const label = rain !== null && rain >= 50 ? '留意降雨' : (state.weatherMode === 'rain' ? '雨天備案' : '週末天氣');
-  return `<span class="weather-pill ${rain !== null && rain >= 50 ? 'rain' : ''}"><span class="mini-dot"></span>${escapeHTML(label)}${rain !== null ? ` ${rain}%` : ''}</span>`;
+  return `<span class="weather-pill ${rain !== null && rain >= 50 ? 'rain' : ''}" data-weather-pill="${escapeHTML(destination.id)}"><span class="mini-dot"></span>${escapeHTML(label)}${rain !== null ? ` ${rain}%` : ''}</span>`;
 }
 
 function coverClass(profile) {
@@ -160,7 +162,7 @@ function renderCard(destination, index) {
       <div class="card-tags">${tagHtml}</div>
       <div class="card-metrics">
         <div class="metric"><span class="metric-symbol">◷</span><span><small>${escapeHTML(transportLabel)}</small><strong>約 ${escapeHTML(travel)} 分鐘</strong></span></div>
-        <div class="metric"><span class="metric-symbol">⌁</span><span><small>${state.data?.meta?.liveWeather && destination.forecast ? '週末天氣' : '天氣連線'}</small><strong>${escapeHTML(weatherText(destination))}</strong></span></div>
+        <div class="metric"><span class="metric-symbol">⌁</span><span><small data-weather-label="${escapeHTML(destination.id)}">${state.data?.meta?.liveWeather && destination.forecast ? '週末天氣' : '天氣連線'}</small><strong data-weather-text="${escapeHTML(destination.id)}">${escapeHTML(weatherText(destination))}</strong></span></div>
       </div>
       <div class="card-actions">
         <button class="card-action primary" data-action="toggle" data-id="${escapeHTML(destination.id)}" type="button">${isOpen ? '收起時間表' : '查看完整行程'} <span>${isOpen ? '−' : '+'}</span></button>
@@ -233,6 +235,8 @@ function renderStatus() {
     const cities = Object.values(state.data.weatherByCity || {});
     const rainy = cities.filter(city => Number.isFinite(city.rainPct) && city.rainPct >= 50).length;
     setStatusDot(weatherSummary, rainy ? 'warning' : '', `Open-Meteo 天氣已讀取 · ${rainy ? `${rainy} 個區域需留意降雨` : '週末預報已更新'}`);
+  } else if (meta.weatherLoading) {
+    setStatusDot(weatherSummary, 'muted', '景點已載入 · 正在更新週末天氣');
   } else {
     setStatusDot(weatherSummary, 'muted', '天氣服務暫時無法連線 · 顯示景點清單');
   }
@@ -240,6 +244,8 @@ function renderStatus() {
   const mode = $('#data-mode');
   if (meta.liveWeather) {
     setStatusDot(mode, '', '天氣已連線 · 景點使用內建清單');
+  } else if (meta.weatherLoading) {
+    setStatusDot(mode, 'muted', '景點已載入 · 天氣同步中');
   } else {
     setStatusDot(mode, 'muted', '離線備援模式');
   }
@@ -302,6 +308,44 @@ function weatherCodeText(code) {
   return labels[Number(code)] || '天氣狀況請留意預報';
 }
 
+async function fetchWithTimeout(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function updateWeatherCards() {
+  for (const destination of state.data?.destinations || []) {
+    const pill = document.querySelector(`[data-weather-pill="${destination.id}"]`);
+    const label = document.querySelector(`[data-weather-label="${destination.id}"]`);
+    const text = document.querySelector(`[data-weather-text="${destination.id}"]`);
+    if (!pill || !label || !text) continue;
+
+    const forecast = destination.forecast;
+    if (!forecast) {
+      label.textContent = '天氣連線';
+      text.textContent = '天氣暫時無法取得';
+      pill.className = `weather-pill ${state.weatherMode === 'rain' ? 'rain' : ''}`;
+      pill.innerHTML = '<span class="mini-dot"></span>天氣待確認';
+      continue;
+    }
+
+    const rain = Number.isFinite(forecast.rainPct) ? forecast.rainPct : null;
+    const rainy = rain !== null && rain >= 50;
+    const pillLabel = rainy ? '留意降雨' : (state.weatherMode === 'rain' ? '雨天備案' : '週末天氣');
+    label.textContent = '週末天氣';
+    const tempText = Number.isFinite(forecast.minTemp) && Number.isFinite(forecast.maxTemp)
+      ? ` · ${forecast.minTemp}–${forecast.maxTemp}°C` : '';
+    text.textContent = `${forecast.condition || '週末預報'}${rain !== null ? ` · 降雨 ${rain}%` : ''}${tempText}`;
+    pill.className = `weather-pill ${rainy ? 'rain' : ''}`;
+    pill.innerHTML = `<span class="mini-dot"></span>${escapeHTML(pillLabel)}${rain !== null ? ` ${rain}%` : ''}`;
+  }
+}
+
 async function fetchWeekendForecast(destination, weekend) {
   const coords = WEATHER_POINTS[destination.id];
   if (!coords) return null;
@@ -311,7 +355,7 @@ async function fetchWeekendForecast(destination, weekend) {
   url.searchParams.set('daily', 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
   url.searchParams.set('timezone', 'Asia/Taipei');
   url.searchParams.set('forecast_days', '10');
-  const response = await fetch(url.toString(), { cache: 'no-store' });
+  const response = await fetchWithTimeout(url.toString(), 8000);
   if (!response.ok) throw new Error(`天氣服務回應 ${response.status}`);
   const json = await response.json();
   const daily = json.daily || {};
@@ -336,21 +380,55 @@ async function fetchWeekendForecast(destination, weekend) {
 
 async function loadData({ silent = false } = {}) {
   const button = $('#reload-button');
+  const firstLoad = !state.data;
   if (!silent) {
     button.disabled = true;
     button.innerHTML = '<span aria-hidden="true">↻</span> 讀取中';
   }
+
   try {
-    const response = await fetch('./seed.json', { cache: 'no-store' });
+    // Load local destination data first so the page is usable even when weather is slow.
+    const response = await fetchWithTimeout('./seed.json?v=2', 8000);
     if (!response.ok) throw new Error('內建景點資料無法讀取，請確認已上傳 seed.json');
     const seed = await response.json();
     const weekend = upcomingWeekendDates();
-    const destinations = seed.destinations.map(destination => ({
-      ...destination,
-      forecast: null,
-      mapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=driving`,
-      transitMapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋車站')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=transit`
-    }));
+    const previousSchedules = state.data?.destinations || [];
+    const destinations = seed.destinations.map(destination => {
+      const previous = previousSchedules.find(item => item.id === destination.id);
+      return {
+        ...destination,
+        forecast: previous?.forecast || null,
+        mapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=driving`,
+        transitMapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋車站')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=transit`
+      };
+    });
+
+    state.data = {
+      origin: seed.origin,
+      interests: seed.interests,
+      destinations,
+      events: [],
+      nearbyAttractions: [],
+      weatherByCity: {},
+      weekend,
+      meta: {
+        liveWeather: destinations.some(item => item.forecast),
+        weatherLoading: true,
+        liveAttractions: false,
+        lastSuccessAt: state.data?.meta?.lastSuccessAt || null,
+        weatherStatus: '景點已載入，正在查詢 Open-Meteo 週末預報…',
+        attractionsStatus: '使用內建北部景點清單，未自動同步最新景點資料',
+        eventsStatus: '近期活動請透過官方入口確認',
+        tourismSource: '內建景點清單',
+        weatherSource: 'Open-Meteo'
+      }
+    };
+
+    renderStatus();
+    renderEvents();
+    renderNearby();
+    if (firstLoad) renderRecommendations();
+
     const results = await Promise.allSettled(destinations.map(destination => fetchWeekendForecast(destination, weekend)));
     let successCount = 0;
     const weatherByCity = {};
@@ -361,34 +439,33 @@ async function loadData({ silent = false } = {}) {
         successCount += 1;
       }
     });
+
     const updatedAt = new Date().toISOString();
-    state.data = {
-      origin: seed.origin,
-      interests: seed.interests,
-      destinations,
-      events: [],
-      nearbyAttractions: [],
-      weatherByCity,
-      weekend,
-      meta: {
-        liveWeather: successCount > 0,
-        liveAttractions: false,
-        lastSuccessAt: successCount > 0 ? updatedAt : null,
-        weatherStatus: successCount > 0 ? `${successCount}/${destinations.length} 個推薦區域已取得週末預報（Open-Meteo）` : '天氣服務暫時無法連線，請稍後重試',
-        attractionsStatus: '使用內建北部景點清單，未自動同步最新景點資料',
-        eventsStatus: '近期活動請透過官方入口確認',
-        tourismSource: '內建景點清單',
-        weatherSource: 'Open-Meteo'
-      }
+    state.data.weatherByCity = weatherByCity;
+    state.data.meta = {
+      ...state.data.meta,
+      liveWeather: successCount > 0,
+      weatherLoading: false,
+      lastSuccessAt: successCount > 0 ? updatedAt : state.data.meta.lastSuccessAt,
+      weatherStatus: successCount > 0
+        ? `${successCount}/${destinations.length} 個推薦區域已取得週末預報（Open-Meteo）`
+        : '天氣服務暫時無法連線，仍可使用內建景點清單',
+      weatherSource: 'Open-Meteo'
     };
+
     renderStatus();
-    renderRecommendations();
-    renderEvents();
-    renderNearby();
-    if (!silent) showToast(successCount ? '已更新週末天氣與推薦排序' : '已載入景點；天氣服務暫時無法連線');
+    // Update only the forecast labels; avoid replacing the whole card grid and causing visual flicker.
+    updateWeatherCards();
+    if (!silent) showToast(successCount ? '已更新週末天氣' : '景點已載入，天氣服務暫時無法連線');
   } catch (error) {
-    $('#recommend-grid').innerHTML = `<div class="empty-card">${escapeHTML(error.message || '暫時無法載入推薦。請確認網站檔案是否完整上傳。')}</div>`;
-    if (!silent) showToast(error.message || '載入失敗');
+    if (!state.data) {
+      $('#recommend-grid').innerHTML = `<div class="empty-card">${escapeHTML(error.message || '暫時無法載入景點資料。請確認網站檔案是否完整上傳。')}</div>`;
+    } else {
+      state.data.meta.weatherLoading = false;
+      state.data.meta.weatherStatus = error.message || '資料更新失敗，保留上次顯示內容';
+      renderStatus();
+    }
+    if (!silent) showToast(error.message || '更新失敗，已保留目前畫面');
   } finally {
     button.disabled = false;
     button.innerHTML = '<span aria-hidden="true">↻</span> 更新畫面';
