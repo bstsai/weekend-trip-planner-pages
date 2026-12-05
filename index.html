@@ -163,6 +163,15 @@
     </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="./app.js?v=5" defer></script>
+  <script>
+    // If app.js fails to download or execute, replace the permanent loading label with a useful diagnostic.
+    window.setTimeout(function () {
+      var grid = document.getElementById('recommend-grid');
+      if (grid && grid.querySelector('.loading-card')) {
+        grid.innerHTML = '<div class="empty-card"><strong>週末推薦尚未啟動</strong><br>請確認 GitHub Repository 根目錄有 app.js 與 seed.json，並等待 Pages 發布完成後按 Ctrl + F5。</div>';
+      }
+    }, 12000);
+  </script>
+  <script src="./app.js?v=6" defer></script>
 </body>
 </html>
