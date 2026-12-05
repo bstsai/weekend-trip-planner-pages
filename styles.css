@@ -26,3 +26,62 @@
 .trip-card:hover,.button:hover{transform:none}
 .toast{transform:translateX(-50%)}
 .toast.show{transform:translateX(-50%)}
+
+
+/* v4: remove oversized decorative pseudo-elements that can paint outside cards in Chrome.
+   Keep the card gradients and sun icon, but disable the large rotated green hill layers. */
+.trip-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.card-cover {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
+  contain: paint;
+}
+
+.cover-shape {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  contain: paint;
+  pointer-events: none;
+  transform: none !important;
+}
+
+.cover-shape::before,
+.cover-shape::after,
+.cover-mountain::before,
+.cover-mountain::after {
+  content: none !important;
+  display: none !important;
+  transform: none !important;
+}
+
+.cover-mountain {
+  display: none !important;
+}
+
+.cover-sun {
+  z-index: 1;
+  box-shadow: none;
+}
+
+/* Never allow decorative artwork to create a page-wide paint layer. */
+.hero,
+.hero-art,
+.recommend-section,
+.recommend-grid {
+  isolation: isolate;
+}
+
+.hero-art,
+.card-cover,
+.cover-shape {
+  overflow: hidden;
+}
