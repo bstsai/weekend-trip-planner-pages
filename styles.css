@@ -95,3 +95,28 @@
 .event-kicker{display:inline-block;color:#9a8244;background:#f7f0dc;border-radius:3px;padding:2px 6px;margin-bottom:5px;font-size:8px;line-height:1.5;letter-spacing:.04em}
 .event-date strong{font-size:14px;white-space:nowrap}
 @media (max-width:760px){.season-badge-row{margin-bottom:9px}.season-badge{font-size:8px}.event-date strong{font-size:12px}}
+
+
+/* Real attraction photos: fixed geometry prevents layout shifts; failed hotlinks fall back without broken-image icons. */
+.card-cover.photo-cover{height:184px;min-height:184px;position:relative;isolation:isolate;overflow:hidden;padding:0;background:#d9e5dc;contain:paint;}
+.card-cover.photo-cover .cover-photo{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0;opacity:0;transition:opacity .18s ease;}
+.card-cover.photo-cover .cover-photo.is-loaded{opacity:1;}
+.card-cover.photo-cover::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(15,34,27,.45) 0%,rgba(15,34,27,.06) 42%,rgba(15,34,27,.38) 100%);}
+.card-cover.photo-cover .cover-index{position:absolute;z-index:2;top:13px;left:14px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.35);}
+.card-cover.photo-cover .weather-pill{position:absolute;z-index:3;right:10px;bottom:28px;max-width:calc(100% - 20px);background:rgba(255,254,250,.96);backdrop-filter:none;-webkit-backdrop-filter:none;color:#315744;white-space:normal;line-height:1.35;box-shadow:0 1px 5px rgba(0,0,0,.12);}
+.card-cover.photo-cover .weather-pill.rain{color:#4f6877;}
+.card-cover.photo-cover .photo-credit{position:absolute;z-index:3;left:11px;bottom:9px;max-width:calc(100% - 22px);font-size:8px;color:rgba(255,255,255,.94);text-shadow:0 1px 3px rgba(0,0,0,.65);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.card-cover.photo-cover .photo-credit:hover{text-decoration:underline;}
+.card-cover.photo-cover .cover-fallback-icon{display:none;position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);font-size:34px;color:#315d47;}
+.card-cover.photo-cover.photo-fallback{background:linear-gradient(135deg,#e4ebdf,#c9d9cc 58%,#a7c0ad);}
+.card-cover.photo-cover.photo-fallback::after{background:linear-gradient(145deg,rgba(255,255,255,.04),rgba(41,86,59,.08));}
+.card-cover.photo-cover.photo-fallback .cover-fallback-icon{display:block;}
+.card-cover.photo-cover.photo-fallback .photo-credit{color:#45664f;text-shadow:none;}
+.weather-metric{align-items:flex-start;}
+.weather-metric-copy{display:block;min-width:0;}
+.weather-metric .metric-symbol{padding-top:1px;}
+.weather-metric .metric small{font-size:9px;}
+.weather-metric .metric strong,.weather-metric-copy>strong{font-size:13px;color:#315744;line-height:1.35;}
+.weather-detail{display:block;margin-top:3px;color:#929d94;font-size:8px;line-height:1.55;overflow-wrap:anywhere;}
+@media(max-width:760px){.card-cover.photo-cover{height:146px;min-height:146px;}.card-cover.photo-cover .weather-pill{font-size:8px;bottom:25px;}.card-cover.photo-cover .photo-credit{font-size:7px;}}
+@media(prefers-reduced-motion:reduce){.card-cover.photo-cover .cover-photo{transition:none;}}
