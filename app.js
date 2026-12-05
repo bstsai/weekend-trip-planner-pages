@@ -1,0 +1,425 @@
+const state = {
+  data: null,
+  weatherMode: 'sun',
+  duration: 'all',
+  transport: 'all',
+  tags: new Set(['自然景觀', '森林步道', '特色小鎮', '在地美食', '溫泉住宿', '季節限定活動']),
+  openSchedules: new Set(),
+  scheduleModes: {},
+  twoDayTabs: {},
+  toastTimer: null
+};
+
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+function formatDateRange(weekend) {
+  if (!weekend?.saturday || !weekend?.sunday) return '為下一個週末找靈感';
+  const date = text => {
+    const parts = text.split('-');
+    return `${Number(parts[1])}/${Number(parts[2])}`;
+  };
+  return `週末提案 · ${date(weekend.saturday)}（六）— ${date(weekend.sunday)}（日）`;
+}
+
+function formatUpdatedAt(value) {
+  if (!value) return '尚無同步紀錄';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '尚無同步紀錄';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+  }).formatToParts(date).reduce((result, part) => (result[part.type] = part.value, result), {});
+  return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+function transportMinutes(destination) {
+  if (state.transport === 'transit') return destination.transitMinutes;
+  if (state.transport === 'drive') return destination.driveMinutes;
+  return Math.min(destination.driveMinutes, destination.transitMinutes);
+}
+
+function tagsScore(destination) {
+  const overlap = destination.tags.filter(tag => state.tags.has(tag)).length;
+  return state.tags.size ? overlap / state.tags.size : 0;
+}
+
+function weatherScore(destination) {
+  const forecast = destination.forecast;
+  const rain = forecast && Number.isFinite(forecast.rainPct) ? forecast.rainPct : null;
+  let fit = state.weatherMode === 'rain' ? destination.rainyFit : destination.sunnyFit;
+  if (rain !== null) {
+    if (state.weatherMode === 'rain' && rain >= 50) fit += 1.2;
+    if (state.weatherMode === 'sun' && rain >= 60) fit -= 1.8;
+    if (state.weatherMode === 'sun' && rain <= 25) fit += .5;
+  }
+  return fit;
+}
+
+function orderedDestinations() {
+  const records = [...(state.data?.destinations || [])];
+  return records.filter(destination => {
+    if (state.duration === 'two' && !destination.twoDayPlan) return false;
+    if (state.transport === 'transit' && destination.transitMinutes > 120) return false;
+    if (state.transport === 'drive' && destination.driveMinutes > 120) return false;
+    if (state.transport === 'all' && destination.driveMinutes > 120 && destination.transitMinutes > 120) return false;
+    return true;
+  }).sort((a, b) => {
+    const aScore = tagsScore(a) * 4 + weatherScore(a) + Math.max(0, 2 - transportMinutes(a) / 60);
+    const bScore = tagsScore(b) * 4 + weatherScore(b) + Math.max(0, 2 - transportMinutes(b) / 60);
+    return bScore - aScore;
+  });
+}
+
+function weatherText(destination) {
+  const forecast = destination.forecast;
+  if (!state.data?.meta?.liveWeather || !forecast) return '天氣待同步';
+  const rainText = forecast.rainPct === null || forecast.rainPct === undefined ? '' : ` · 降雨 ${forecast.rainPct}%`;
+  const condition = forecast.condition || '週末預報';
+  return `${condition}${rainText}`;
+}
+
+function weatherPill(destination) {
+  const live = state.data?.meta?.liveWeather && destination.forecast;
+  const rain = live ? destination.forecast.rainPct : null;
+  if (!live) return `<span class="weather-pill ${state.weatherMode === 'rain' ? 'rain' : ''}"><span class="mini-dot"></span>${state.weatherMode === 'rain' ? '雨天備案' : '週末提案'}</span>`;
+  const label = rain !== null && rain >= 50 ? '留意降雨' : (state.weatherMode === 'rain' ? '雨天備案' : '週末天氣');
+  return `<span class="weather-pill ${rain !== null && rain >= 50 ? 'rain' : ''}"><span class="mini-dot"></span>${escapeHTML(label)}${rain !== null ? ` ${rain}%` : ''}</span>`;
+}
+
+function coverClass(profile) {
+  const map = {
+    spring: ['cover-spring', '♨'],
+    'forest-town': ['cover-forest', '♧'],
+    'reservoir-town': ['cover-town', '⌁'],
+    'town-lake': ['cover-town', '⌁'],
+    'coast-town': ['cover-coast', '≈'],
+    'mountain-spring': ['cover-mountain', '♨'],
+    'rail-town': ['cover-rail', '↗']
+  };
+  return map[profile] || ['cover-forest', '♧'];
+}
+
+function scheduleData(destination, mode) {
+  if (mode === 'rain') return destination.rainPlan || destination.oneDayPlan;
+  if (mode === 'two') {
+    const day = state.twoDayTabs[destination.id] || 'day1';
+    return destination.twoDayPlan?.[day] || destination.oneDayPlan;
+  }
+  return destination.oneDayPlan;
+}
+
+function renderTimeline(items) {
+  if (!Array.isArray(items) || !items.length) return '<p class="schedule-disclaimer">尚無此類型的行程安排。</p>';
+  return `<ol class="timeline">${items.map(item => `<li><time>${escapeHTML(item[0])}</time><div><strong>${escapeHTML(item[1])}</strong><p>${escapeHTML(item[2])}</p></div></li>`).join('')}</ol>`;
+}
+
+function renderSchedule(destination) {
+  const mode = state.scheduleModes[destination.id] || (state.duration === 'two' ? 'two' : state.weatherMode === 'rain' ? 'rain' : 'one');
+  const activeTab = mode === 'two' ? 'two' : mode;
+  const dayTab = state.twoDayTabs[destination.id] || 'day1';
+  const items = scheduleData(destination, mode);
+  return `<div class="schedule-panel">
+    <div class="schedule-tabs" role="group" aria-label="切換行程時間表">
+      <button class="schedule-tab ${activeTab === 'one' ? 'active' : ''}" data-action="schedule-mode" data-id="${escapeHTML(destination.id)}" data-mode="one" type="button">晴天一日遊</button>
+      <button class="schedule-tab ${activeTab === 'rain' ? 'active' : ''}" data-action="schedule-mode" data-id="${escapeHTML(destination.id)}" data-mode="rain" type="button">雨天備案</button>
+      <button class="schedule-tab ${activeTab === 'two' ? 'active' : ''}" data-action="schedule-mode" data-id="${escapeHTML(destination.id)}" data-mode="two" type="button">兩天一夜</button>
+    </div>
+    ${mode === 'two' ? `<div class="schedule-tabs" role="group" aria-label="選擇第幾天"><button class="schedule-tab ${dayTab === 'day1' ? 'active' : ''}" data-action="day-mode" data-id="${escapeHTML(destination.id)}" data-day="day1" type="button">Day 1 · 小鎮與住宿</button><button class="schedule-tab ${dayTab === 'day2' ? 'active' : ''}" data-action="day-mode" data-id="${escapeHTML(destination.id)}" data-day="day2" type="button">Day 2 · 山林與返程</button></div>` : ''}
+    ${renderTimeline(items)}
+    <div class="schedule-disclaimer">時間是規劃範例，不代表店家營業保證；請依預報、交通班次與景點公告調整。</div>
+  </div>`;
+}
+
+function renderCard(destination, index) {
+  const [cover, icon] = coverClass(destination.profile);
+  const isOpen = state.openSchedules.has(destination.id);
+  const travel = transportMinutes(destination);
+  const transportLabel = state.transport === 'transit' ? '大眾運輸' : state.transport === 'drive' ? '開車估計' : (destination.transitMinutes <= destination.driveMinutes ? '大眾運輸估計' : '開車估計');
+  const selectedMap = state.transport === 'transit' ? destination.transitMapUrl : destination.mapUrl;
+  const tagHtml = destination.tags.slice(0, 4).map(tag => `<span class="card-tag">${escapeHTML(tag)}</span>`).join('');
+  const rain = destination.forecast?.rainPct;
+  const rankedText = state.weatherMode === 'rain' ? (destination.rainyFit >= 4 ? '雨備較完整' : '雨天需彈性') : (destination.sunnyFit >= 4 ? '戶外體驗佳' : '步調輕鬆');
+  const officialLine = destination.officialInfo ? `<div class="card-highlights">已匹配官方景點資料：${escapeHTML(destination.officialInfo.name)}</div>` : `<div class="card-highlights">${escapeHTML(destination.why)}</div>`;
+  const scheduleHtml = isOpen ? renderSchedule(destination) : '';
+  return `<article class="trip-card" data-card-id="${escapeHTML(destination.id)}">
+    <div class="card-cover ${cover}">
+      <div class="cover-shape"><span class="cover-sun"></span><span class="cover-mountain"></span></div>
+      <span class="cover-icon" aria-hidden="true">${icon}</span>
+      <span class="cover-index">WEEKEND / ${String(index + 1).padStart(2, '0')}</span>
+      ${weatherPill(destination)}
+    </div>
+    <div class="card-body">
+      <div class="card-eyebrow"><span>${escapeHTML(destination.area)}</span><span class="card-rank">${escapeHTML(rankedText)}</span></div>
+      <h3>${escapeHTML(destination.title)}</h3>
+      <p class="card-description">${escapeHTML(destination.description)}</p>
+      ${officialLine}
+      <div class="card-tags">${tagHtml}</div>
+      <div class="card-metrics">
+        <div class="metric"><span class="metric-symbol">◷</span><span><small>${escapeHTML(transportLabel)}</small><strong>約 ${escapeHTML(travel)} 分鐘</strong></span></div>
+        <div class="metric"><span class="metric-symbol">⌁</span><span><small>${state.data?.meta?.liveWeather && destination.forecast ? '週末天氣' : '天氣連線'}</small><strong>${escapeHTML(weatherText(destination))}</strong></span></div>
+      </div>
+      <div class="card-actions">
+        <button class="card-action primary" data-action="toggle" data-id="${escapeHTML(destination.id)}" type="button">${isOpen ? '收起時間表' : '查看完整行程'} <span>${isOpen ? '−' : '+'}</span></button>
+        <a class="card-action" href="${escapeHTML(selectedMap)}" target="_blank" rel="noreferrer">地圖導航 ↗</a>
+      </div>
+    </div>
+    ${scheduleHtml}
+  </article>`;
+}
+
+function renderRecommendations() {
+  const grid = $('#recommend-grid');
+  const all = orderedDestinations();
+  const list = all.slice(0, 6);
+  $('#results-count').textContent = `目前顯示 ${list.length} 個提案`;
+  if (!list.length) {
+    grid.innerHTML = '<div class="empty-card">這組篩選沒有符合的行程，試試放寬交通或行程長度。</div>';
+    return;
+  }
+  grid.innerHTML = list.map(renderCard).join('');
+  grid.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', onCardAction));
+}
+
+function onCardAction(event) {
+  const button = event.currentTarget;
+  const id = button.dataset.id;
+  const action = button.dataset.action;
+  if (action === 'toggle') {
+    if (state.openSchedules.has(id)) state.openSchedules.delete(id); else state.openSchedules.add(id);
+  } else if (action === 'schedule-mode') {
+    state.scheduleModes[id] = button.dataset.mode;
+    state.openSchedules.add(id);
+  } else if (action === 'day-mode') {
+    state.twoDayTabs[id] = button.dataset.day;
+    state.scheduleModes[id] = 'two';
+    state.openSchedules.add(id);
+  }
+  renderRecommendations();
+}
+
+function renderEvents() {
+  const grid = $('#event-grid');
+  grid.innerHTML = `<div class="event-empty"><span class="event-empty-icon">✳</span><strong>近期活動：請先查官方公告</strong><p>為了讓部署更簡單，這個版本不會在背景自動蒐集活動資料。出發前請確認活動日期、報名方式與是否需要預約。</p><p><a href="https://media.taiwan.net.tw/zh-tw/portal/home/opendata" target="_blank" rel="noreferrer">交通部觀光署開放資料 ↗</a>　<a href="https://www.google.com/search?q=${encodeURIComponent('台灣 北部 本週末 季節活動 官方') }" target="_blank" rel="noreferrer">搜尋近期季節活動 ↗</a></p></div>`;
+}
+
+function renderNearby() {
+  const section = $('#official-places-section');
+  const list = $('#nearby-list');
+  const places = state.data?.nearbyAttractions || [];
+  if (!state.data?.meta?.liveAttractions || !places.length) {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  list.innerHTML = places.slice(0, 9).map(item => {
+    const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${item.name} ${item.address || ''}`)}`;
+    return `<article class="nearby-item"><strong>${escapeHTML(item.name)}</strong><p>${escapeHTML([item.city, item.address].filter(Boolean).join(' · ') || '地址資料請開啟官方資訊確認')}</p><a href="${escapeHTML(item.website && /^https?:\/\//i.test(item.website) ? item.website : map)}" target="_blank" rel="noreferrer">查看景點資訊 ↗</a></article>`;
+  }).join('');
+}
+
+function setStatusDot(container, type, text) {
+  container.innerHTML = `<span class="status-dot ${type}"></span> ${escapeHTML(text)}`;
+}
+
+function renderStatus() {
+  const meta = state.data?.meta || {};
+  $('#weekend-label').textContent = formatDateRange(state.data?.weekend);
+  const weatherSummary = $('#weather-summary');
+  if (meta.liveWeather) {
+    const cities = Object.values(state.data.weatherByCity || {});
+    const rainy = cities.filter(city => Number.isFinite(city.rainPct) && city.rainPct >= 50).length;
+    setStatusDot(weatherSummary, rainy ? 'warning' : '', `Open-Meteo 天氣已讀取 · ${rainy ? `${rainy} 個區域需留意降雨` : '週末預報已更新'}`);
+  } else {
+    setStatusDot(weatherSummary, 'muted', '天氣服務暫時無法連線 · 顯示景點清單');
+  }
+
+  const mode = $('#data-mode');
+  if (meta.liveWeather) {
+    setStatusDot(mode, '', '天氣已連線 · 景點使用內建清單');
+  } else {
+    setStatusDot(mode, 'muted', '離線備援模式');
+  }
+  $('#weather-status').textContent = meta.weatherStatus || '尚未取得天氣資料';
+  $('#attractions-status').textContent = meta.attractionsStatus || '使用內建北部景點清單';
+  $('#events-status').textContent = meta.eventsStatus || '近期活動請查官方公告';
+  $('#last-updated').textContent = formatUpdatedAt(meta.lastSuccessAt);
+}
+
+function showToast(text) {
+  const toast = $('#toast');
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+}
+
+function taipeiDateParts() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date()).reduce((result, part) => (result[part.type] = part.value, result), {});
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
+}
+
+function upcomingWeekendDates() {
+  const { year, month, day } = taipeiDateParts();
+  const today = new Date(Date.UTC(year, month - 1, day));
+  const weekday = today.getUTCDay();
+  let offset = (6 - weekday + 7) % 7;
+  if (weekday === 0) offset = 6;
+  const saturday = new Date(today);
+  saturday.setUTCDate(today.getUTCDate() + offset);
+  const sunday = new Date(saturday);
+  sunday.setUTCDate(saturday.getUTCDate() + 1);
+  const fmt = d => `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+  return { saturday: fmt(saturday), sunday: fmt(sunday) };
+}
+
+const WEATHER_POINTS = {
+  'wulai': [24.865, 121.550],
+  'sanxia-manyuanyuan': [24.934, 121.369],
+  'daxi-shimen': [24.885, 121.287],
+  'beipu-e-mei': [24.697, 121.058],
+  'jinshan-northcoast': [25.220, 121.639],
+  'yangmingshan-beitou': [25.155, 121.547],
+  'nanzhuang-penglai': [24.600, 120.998],
+  'keelung-heping': [25.130, 121.740],
+  'pingxi-line': [25.025, 121.740]
+};
+
+function weatherCodeText(code) {
+  const labels = {
+    0: '晴朗', 1: '大致晴朗', 2: '局部多雲', 3: '陰天',
+    45: '有霧', 48: '有霧', 51: '毛毛雨', 53: '毛毛雨', 55: '毛毛雨',
+    56: '凍雨', 57: '凍雨', 61: '小雨', 63: '中雨', 65: '大雨',
+    66: '凍雨', 67: '凍雨', 71: '降雪', 73: '降雪', 75: '降雪', 77: '雪粒',
+    80: '短暫陣雨', 81: '陣雨', 82: '強陣雨', 85: '陣雪', 86: '陣雪',
+    95: '雷雨', 96: '雷雨', 99: '強雷雨'
+  };
+  return labels[Number(code)] || '天氣狀況請留意預報';
+}
+
+async function fetchWeekendForecast(destination, weekend) {
+  const coords = WEATHER_POINTS[destination.id];
+  if (!coords) return null;
+  const url = new URL('https://api.open-meteo.com/v1/forecast');
+  url.searchParams.set('latitude', String(coords[0]));
+  url.searchParams.set('longitude', String(coords[1]));
+  url.searchParams.set('daily', 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max');
+  url.searchParams.set('timezone', 'Asia/Taipei');
+  url.searchParams.set('forecast_days', '10');
+  const response = await fetch(url.toString(), { cache: 'no-store' });
+  if (!response.ok) throw new Error(`天氣服務回應 ${response.status}`);
+  const json = await response.json();
+  const daily = json.daily || {};
+  const dates = daily.time || [];
+  const satIndex = dates.indexOf(weekend.saturday);
+  const sunIndex = dates.indexOf(weekend.sunday);
+  const indexes = [satIndex, sunIndex].filter(i => i >= 0);
+  if (!indexes.length) return null;
+  const weatherLabels = indexes.map(i => `${i === satIndex ? '六' : '日'}：${weatherCodeText(daily.weather_code?.[i])}`);
+  const rainValues = indexes.map(i => daily.precipitation_probability_max?.[i]).filter(v => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+  const mins = indexes.map(i => daily.temperature_2m_min?.[i]).filter(v => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+  const maxs = indexes.map(i => daily.temperature_2m_max?.[i]).filter(v => v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number);
+  return {
+    condition: weatherLabels.join('；'),
+    rainPct: rainValues.length ? Math.max(...rainValues) : null,
+    minTemp: mins.length ? Math.round(Math.min(...mins)) : null,
+    maxTemp: maxs.length ? Math.round(Math.max(...maxs)) : null,
+    forecastWindow: `${weekend.saturday} 至 ${weekend.sunday}`,
+    source: 'Open-Meteo'
+  };
+}
+
+async function loadData({ silent = false } = {}) {
+  const button = $('#reload-button');
+  if (!silent) {
+    button.disabled = true;
+    button.innerHTML = '<span aria-hidden="true">↻</span> 讀取中';
+  }
+  try {
+    const response = await fetch('./seed.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error('內建景點資料無法讀取，請確認已上傳 seed.json');
+    const seed = await response.json();
+    const weekend = upcomingWeekendDates();
+    const destinations = seed.destinations.map(destination => ({
+      ...destination,
+      forecast: null,
+      mapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=driving`,
+      transitMapUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent('板橋車站')}&destination=${encodeURIComponent(`${destination.title} ${destination.area}`)}&travelmode=transit`
+    }));
+    const results = await Promise.allSettled(destinations.map(destination => fetchWeekendForecast(destination, weekend)));
+    let successCount = 0;
+    const weatherByCity = {};
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled' && result.value) {
+        destinations[index].forecast = result.value;
+        weatherByCity[destinations[index].city] = result.value;
+        successCount += 1;
+      }
+    });
+    const updatedAt = new Date().toISOString();
+    state.data = {
+      origin: seed.origin,
+      interests: seed.interests,
+      destinations,
+      events: [],
+      nearbyAttractions: [],
+      weatherByCity,
+      weekend,
+      meta: {
+        liveWeather: successCount > 0,
+        liveAttractions: false,
+        lastSuccessAt: successCount > 0 ? updatedAt : null,
+        weatherStatus: successCount > 0 ? `${successCount}/${destinations.length} 個推薦區域已取得週末預報（Open-Meteo）` : '天氣服務暫時無法連線，請稍後重試',
+        attractionsStatus: '使用內建北部景點清單，未自動同步最新景點資料',
+        eventsStatus: '近期活動請透過官方入口確認',
+        tourismSource: '內建景點清單',
+        weatherSource: 'Open-Meteo'
+      }
+    };
+    renderStatus();
+    renderRecommendations();
+    renderEvents();
+    renderNearby();
+    if (!silent) showToast(successCount ? '已更新週末天氣與推薦排序' : '已載入景點；天氣服務暫時無法連線');
+  } catch (error) {
+    $('#recommend-grid').innerHTML = `<div class="empty-card">${escapeHTML(error.message || '暫時無法載入推薦。請確認網站檔案是否完整上傳。')}</div>`;
+    if (!silent) showToast(error.message || '載入失敗');
+  } finally {
+    button.disabled = false;
+    button.innerHTML = '<span aria-hidden="true">↻</span> 更新畫面';
+  }
+}
+
+function bindFilters() {
+  $$('.weather-option').forEach(button => button.addEventListener('click', () => {
+    state.weatherMode = button.dataset.weather;
+    $$('.weather-option').forEach(item => item.classList.toggle('active', item === button));
+    state.openSchedules.clear();
+    renderRecommendations();
+  }));
+  $$('#duration-filter button').forEach(button => button.addEventListener('click', () => {
+    state.duration = button.dataset.duration;
+    $$('#duration-filter button').forEach(item => item.classList.toggle('selected', item === button));
+    renderRecommendations();
+  }));
+  $$('#transport-filter button').forEach(button => button.addEventListener('click', () => {
+    state.transport = button.dataset.transport;
+    $$('#transport-filter button').forEach(item => item.classList.toggle('selected', item === button));
+    renderRecommendations();
+  }));
+  $$('#interest-filter button').forEach(button => button.addEventListener('click', () => {
+    const tag = button.dataset.tag;
+    if (state.tags.has(tag)) state.tags.delete(tag); else state.tags.add(tag);
+    button.classList.toggle('active', state.tags.has(tag));
+    renderRecommendations();
+  }));
+  $('#reload-button').addEventListener('click', () => loadData());
+}
+
+bindFilters();
+loadData({ silent: true });

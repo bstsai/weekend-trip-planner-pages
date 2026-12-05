@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#244b3e" />
+  <meta name="description" content="依照週末天氣、家人喜好與交通時間，推薦從板橋出發的一日遊與兩天一夜行程。" />
+  <title>週末去走走｜家庭旅遊推薦</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="週末去走走首頁">
+        <span class="brand-mark">↗</span>
+        <span><b>週末去走走</b><small>WEEKEND COMPASS</small></span>
+      </a>
+      <nav class="top-nav" aria-label="主要導覽">
+        <a href="#recommendations">週末推薦</a>
+        <a href="#events">近期活動</a>
+        <a href="#data-status">資料來源</a>
+      </nav>
+      <button class="top-refresh" id="reload-button" type="button"><span aria-hidden="true">↻</span> 更新畫面</button>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span><span id="weekend-label">為下一個週末找靈感</span></div>
+          <h1>把週末留給<br /><em>一場小旅行。</em></h1>
+          <p>依天氣、交通時間和家人喜好，整理出值得考慮的地方。晴天去山林，雨天也有舒服的備案。</p>
+          <div class="hero-actions">
+            <a class="button button-dark" href="#recommendations">看本週推薦 <span>↓</span></a>
+            <span class="hero-meta"><span class="tiny-pin">⌖</span> 從板橋出發・單程約 2 小時內</span>
+          </div>
+        </div>
+        <div class="hero-art" aria-label="山林、河流與太陽的插畫">
+          <div class="sun-disc"></div>
+          <div class="art-label art-label-top"><span>01</span> FIND YOUR WEEKEND</div>
+          <svg viewBox="0 0 580 420" role="img" aria-hidden="true">
+            <path class="hill hill-back" d="M0 254 L88 155 L146 199 L247 62 L337 164 L393 118 L580 266 L580 420 L0 420 Z" />
+            <path class="hill hill-mid" d="M0 285 L94 218 L165 274 L267 139 L346 236 L434 184 L580 292 L580 420 L0 420 Z" />
+            <path class="hill hill-front" d="M0 329 L92 282 L182 331 L272 251 L369 315 L466 265 L580 333 L580 420 L0 420 Z" />
+            <path class="river" d="M285 420 C312 365 263 338 302 298 C338 262 365 287 389 260 C404 244 399 229 389 212 C431 239 433 268 402 295 C369 323 350 323 350 353 C350 379 379 393 389 420 Z" />
+            <g class="pine pine-a"><path d="M0 0 L-24 48 L-11 48 L-31 78 L-16 78 L-38 111 L38 111 L16 78 L31 78 L11 48 L24 48 Z"/><rect x="-4" y="110" width="8" height="26"/></g>
+            <g class="pine pine-b"><path d="M0 0 L-18 37 L-8 37 L-25 61 L-12 61 L-30 89 L30 89 L12 61 L25 61 L8 37 L18 37 Z"/><rect x="-3" y="88" width="6" height="21"/></g>
+            <g class="pine pine-c"><path d="M0 0 L-18 37 L-8 37 L-25 61 L-12 61 L-30 89 L30 89 L12 61 L25 61 L8 37 L18 37 Z"/><rect x="-3" y="88" width="6" height="21"/></g>
+            <circle class="bird" cx="412" cy="88" r="3"/><path class="bird-line" d="M422 95 q10 -9 20 0 q10 -9 20 0" />
+          </svg>
+          <div class="art-label art-label-bottom"><span class="art-spark">✳</span> SLOW DOWN. GO OUTSIDE.</div>
+        </div>
+      </section>
+
+      <section class="weekend-strip" aria-live="polite">
+        <div class="strip-item"><span class="strip-icon">⌂</span><div><small>出發地</small><strong>板橋</strong></div></div>
+        <div class="strip-divider"></div>
+        <div class="strip-item"><span class="strip-icon">◷</span><div><small>交通範圍</small><strong>單程 2 小時內</strong></div></div>
+        <div class="strip-divider"></div>
+        <div class="strip-item"><span class="strip-icon">☼</span><div><small>行程類型</small><strong>一日遊・兩天一夜</strong></div></div>
+        <div class="strip-weather" id="weather-summary"><span class="status-dot muted"></span> 正在讀取天氣資料…</div>
+      </section>
+
+      <section class="recommend-section section-pad" id="recommendations">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow eyebrow-quiet">CURATED FOR YOUR FAMILY</div>
+            <h2>這個週末，<em>去哪裡走走？</em></h2>
+            <p class="section-subtitle">不是排行程排行榜，而是幫你挑出適合現在出發的選項。</p>
+          </div>
+          <div class="weather-switch" role="group" aria-label="選擇天氣方案">
+            <button class="weather-option active" data-weather="sun" type="button"><span>☀</span> 晴天提案</button>
+            <button class="weather-option" data-weather="rain" type="button"><span>☂</span> 雨天備案</button>
+          </div>
+        </div>
+
+        <div class="filters-panel">
+          <div class="filters-row">
+            <span class="filter-label">行程長度</span>
+            <div class="segmented" id="duration-filter" role="group" aria-label="行程長度">
+              <button class="selected" data-duration="all" type="button">都看看</button>
+              <button data-duration="one" type="button">一日遊</button>
+              <button data-duration="two" type="button">兩天一夜</button>
+            </div>
+            <span class="filter-divider"></span>
+            <span class="filter-label">交通偏好</span>
+            <div class="segmented" id="transport-filter" role="group" aria-label="交通方式">
+              <button class="selected" data-transport="all" type="button">都可以</button>
+              <button data-transport="drive" type="button">開車</button>
+              <button data-transport="transit" type="button">大眾運輸</button>
+            </div>
+          </div>
+          <div class="interests-row">
+            <span class="filter-label">家人喜歡</span>
+            <div class="tag-list" id="interest-filter" aria-label="旅遊偏好">
+              <button class="interest-chip active" data-tag="自然景觀" type="button">自然景觀</button>
+              <button class="interest-chip active" data-tag="森林步道" type="button">森林步道</button>
+              <button class="interest-chip active" data-tag="特色小鎮" type="button">特色小鎮</button>
+              <button class="interest-chip active" data-tag="在地美食" type="button">在地美食</button>
+              <button class="interest-chip active" data-tag="溫泉住宿" type="button">溫泉住宿</button>
+              <button class="interest-chip active" data-tag="季節限定活動" type="button">季節限定活動</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="results-note"><span id="results-count">精選行程</span><span class="rank-note"><span>✳</span> 會依你選擇的條件重新排序</span></div>
+        <div class="recommend-grid" id="recommend-grid">
+          <div class="loading-card"><span class="loader"></span> 正在整理週末推薦…</div>
+        </div>
+        <p class="fine-print">交通時間為初步估算，會受交通方式、班次、天氣及假日車流影響；出發前請開啟地圖確認。步道、園區、店家及住宿資訊以管理單位最新公告為準。</p>
+      </section>
+
+      <section class="season-section section-pad" id="events">
+        <div class="season-header">
+          <div>
+            <div class="eyebrow eyebrow-quiet">LOCAL MOMENTS</div>
+            <h2>附近有什麼<em>新鮮事？</em></h2>
+            <p class="section-subtitle">先提供官方活動查詢入口；活動日期與內容以主辦單位最新公告為準。</p>
+          </div>
+          <a class="text-link" href="https://media.taiwan.net.tw/zh-tw/portal/home/opendata" target="_blank" rel="noreferrer">官方活動資料 <span>↗</span></a>
+        </div>
+        <div class="event-grid" id="event-grid">
+          <div class="event-empty"><span class="event-empty-icon">✳</span><strong>正在尋找近期活動</strong><p>這個輕量版先不自動抓取活動資料，請透過官方入口確認近期活動日期。</p></div>
+        </div>
+      </section>
+
+      <section class="data-section section-pad" id="data-status">
+        <div class="data-heading">
+          <div>
+            <div class="eyebrow eyebrow-quiet">OPEN DATA, BETTER TRIPS</div>
+            <h2>推薦有依據，<em>資訊可追溯。</em></h2>
+          </div>
+          <div class="data-mode" id="data-mode"><span class="status-dot muted"></span> 正在檢查連線</div>
+        </div>
+        <div class="data-cards">
+          <article class="data-card">
+            <span class="data-icon data-icon-weather">☁</span>
+            <div><small>WEATHER</small><h3>天氣預報</h3><p id="weather-status">等待資料…</p><a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo 天氣資料 ↗</a></div>
+          </article>
+          <article class="data-card">
+            <span class="data-icon data-icon-place">⌖</span>
+            <div><small>PLACES</small><h3>景點資料</h3><p id="attractions-status">等待資料…</p><a href="https://media.taiwan.net.tw/zh-tw/portal/home/opendata" target="_blank" rel="noreferrer">交通部觀光署 ↗</a></div>
+          </article>
+          <article class="data-card">
+            <span class="data-icon data-icon-event">✳</span>
+            <div><small>EVENTS</small><h3>近期活動</h3><p id="events-status">等待資料…</p><a href="https://media.taiwan.net.tw/zh-tw/portal/home/opendata" target="_blank" rel="noreferrer">官方活動資料 ↗</a></div>
+          </article>
+        </div>
+        <div class="updated-line"><span>本次讀取時間</span><strong id="last-updated">尚無同步紀錄</strong><span class="updated-separator">·</span><span>天氣在開啟或手動更新時讀取；景點清單為內建資料</span></div>
+      </section>
+
+      <section class="nearby-section section-pad" id="official-places-section" hidden>
+        <div class="section-heading compact-heading"><div><div class="eyebrow eyebrow-quiet">MORE TO EXPLORE</div><h2>官方資料庫裡的<em>附近景點</em></h2></div></div>
+        <div class="nearby-list" id="nearby-list"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <a class="brand brand-footer" href="./"><span class="brand-mark">↗</span><span><b>週末去走走</b><small>WEEKEND COMPASS</small></span></a>
+      <p>把規劃交給資料，把時間留給家人。<br /><small>第一版原型 · 天氣資料：<a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>（CC BY 4.0）· 出發前仍請確認最新公告。</small></p>
+      <a class="footer-top" href="#">回到頂部 ↑</a>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js" defer></script>
+</body>
+</html>
